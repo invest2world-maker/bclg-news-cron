@@ -169,6 +169,7 @@ async function makeArticle(keyword, rule, date, labelMap) {
   // Попытка LLM-генерации
   const llm = await generateArticleWithLLM(keyword, category, labelMap);
   if (llm && llm.title && llm.paragraphs && llm.paragraphs.length > 0) {
+    console.log(`  [LLM-OK] ${keyword}`);
     const paragraphs = llm.paragraphs.slice(0, 3);
     const faq = Array.isArray(llm.faq) ? llm.faq.slice(0, 2) : [];
     return {
@@ -185,6 +186,8 @@ async function makeArticle(keyword, rule, date, labelMap) {
       imageUrl: IMG_BY_CATEGORY[category] || IMG_BY_CATEGORY["Международный консалтинг"],
       publishedAt: date.toISOString(),
     };
+  } else {
+    console.log(`  [LLM-FALLBACK] ${keyword}`);
   }
 
   // Шаблонный фолбэк

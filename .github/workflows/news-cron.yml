@@ -7,6 +7,8 @@ name: news-cron
 #
 # Важно: перед генерацией клонируем актуальное состояние GitVerse, чтобы не
 # потерять уже накопленные статьи (контейнер хранит только скрипты и стартовые данные).
+# Скрипты копируются во временную папку gitverse-ru/scripts для генерации, но в коммит
+# попадают только данные (generated-news.mjs, keywords_bclg.txt).
 
 on:
   schedule:
@@ -23,8 +25,6 @@ jobs:
     steps:
       - name: Checkout workflow repo (scripts + keywords)
         uses: actions/checkout@v4
-        with:
-          persist-credentials: true
 
       - name: Setup Node
         uses: actions/setup-node@v4
@@ -39,17 +39,22 @@ jobs:
         env:
           GITVERSE_RU_TOKEN: ${{ secrets.GITVERSE_RU_TOKEN }}
 
-      # Обновить пул НЧ-запросов в клонированном репо (не ломается без API — локальные шаблоны)
+      # Копируем скрипты в gitverse-ru/scripts
+      - name: Copy scripts into GitVerse repo
+        run: |
+          mkdir -p gitverse-ru/scripts
+          cp scripts/*.mjs gitverse-ru/scripts/
+          ls gitverse-ru/scripts/
+
+      # Обновить пул НЧ-запросов (не ломается без API — локальные шаблоны)
       - name: Fetch keywords
         working-directory: gitverse-ru
-        run: |
-          cp ../scripts/*.mjs scripts/
-          node scripts/fetch-keywords.mjs --top=5
+        run: node scripts/fetch-keywords.mjs --top=5
         env:
           YANDEX_API_KEY: ${{ secrets.YANDEX_API_KEY }}
           YANDEX_FOLDER_ID: ${{ secrets.YANDEX_FOLDER_ID }}
 
-      # Сгенерировать 3 статьи (добавка к существующим). Скрипты уже скопированы на шаге выше.
+      # Сгенерировать 3 статьи (LLM качественные, при недоступности — шаблон). Диагностика в логе [LLM-OK]/[LLM-FALLBACK].
       - name: Generate articles
         working-directory: gitverse-ru
         run: node scripts/generate-articles-from-keywords.mjs --count=3
@@ -58,13 +63,14 @@ jobs:
           LLM_BASE_URL: https://api.groq.com/openai/v1
           LLM_MODEL: llama-3.3-70b-versatile
 
-      # Закоммитить изменения и запушить в GitVerse Fintech_business
+      # Закоммитить только данные (не scripts/*.mjs) и запушить в GitVerse
       - name: Commit and push to GitVerse
         working-directory: gitverse-ru
         run: |
           git config user.name "BCLG News Bot"
           git config user.email "bot@bclg.ru"
           git add -A
+          git reset -q HEAD scripts 2>/dev/null || true
           if git diff --cached --quiet; then
             echo "No changes to push for Russian site"
           else
