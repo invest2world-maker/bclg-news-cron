@@ -118,53 +118,83 @@ function classify(keyword) {
 
 function capitalize(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
 
-// Пробуем сгенерировать качественную статью через LLM (Groq/OpenAI-совместимый API).
-// Возвращает null, если LLM недоступен — тогда используется шаблон.
-async function generateArticleWithLLM(keyword, category, labelMap) {
-  const apiKey = process.env.LLM_API_KEY;
-  const baseUrl = process.env.LLM_BASE_URL || "https://api.groq.com/openai/v1";
-  const model = process.env.LLM_MODEL || "llama-3.3-70b-versatile";
-  if (!apiKey) return null;
-
-  const prompt =
-    `Ты — редактор финансового блога BCLG Group (международный консалтинг: право, налоги, ВЭД, активы). ` +
-    `Напиши по запросу «${keyword}» (категория: ${category}) уникальную экспертную статью на русском языке. ` +
-    `Ответ строго одним JSON-объектом без пояснений, ключи экранированы:
-{"title": "заголовок", "excerpt": "анонс 1-2 предложения", "paragraphs": ["абзац 1", "абзац 2", "абзац 3"], "faq": [{"q": "вопрос", "a": "ответ"}, {"q": "вопрос", "a": "ответ"}]}
-Требования: конкретика, цифры/сроки/нюансы, без воды, 3 абзаца по 2-3 предложения, 2 вопроса в FAQ. Заголовок без слова «запрос» и без кавычек.`;
-
-  try {
-    const ctrl = new AbortController();
-    const t = setTimeout(() => ctrl.abort(), 25000);
-    const res = await fetch(`${baseUrl}/chat/completions`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
-      body: JSON.stringify({
-        model,
-        messages: [{ role: "user", content: prompt }],
-        temperature: 0.7,
-        max_tokens: 700,
-      }),
-      signal: ctrl.signal,
+// Пробуем сгенерировать качественную статью через LLM.
+// Используем GigaChat (российский, не геоблокирован). Схема:
+//  1) POST https://ngw.devices.sberbank.ru:9443/api/v2/oauth  (Basic-ключ -> access_token, действует 30 мин)
+//  2) POST https://api.giga.chat/v1/chat/completions          (Bearer access_token)
+// SSL-сертификат у oauth-endpoint нестандартный -> отключаем проверку.
+async function getGigaToken() {
+  const authKey = process.env.GIGACHAT_AUTH_KEY;
+  if (!authKey) return null;
+  const https = (await import("node:https")).default;
+  const { randomUUID } = await import("node:crypto");
+  const body = "scope=GIGACHAT_API_PERS";
+  return new Promise((resolve) => {
+    const req = https.request({
+      host: "ngw.devices.sberbank.ru", port: 9443, path: "/api/v2/oauth",
+      method: "POST", rejectUnauthorized: false,
+      headers: {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Accept": "application/json",
+        "RqUID": randomUUID(),
+        "Authorization": "Basic " + authKey,
+        "Content-Length": Buffer.byteLength(body),
+      },
+    }, (res) => {
+      let d = "";
+      res.on("data", (c) => d += c);
+      res.on("end", () => {
+        try { resolve(JSON.parse(d).access_token || null); } catch { resolve(null); }
+      });
     });
-    clearTimeout(t);
-    if (!res.ok) {
-      console.log(`    [LLM-ERR status=${res.status}]`);
-      return null;
-    }
-    const j = await res.json();
-    const text = j.choices?.[0]?.message?.content;
-    if (!text) return null;
-    const m = text.match(/\{[\s\S]*\}/);
-    if (!m) {
-      console.log("    [LLM-NOJSON]");
-      return null;
-    }
-    return JSON.parse(m[0]);
-  } catch (e) {
-    console.log(`    [LLM-FAIL ${String(e.name)}]`);
-    return null;
-  }
+    req.on("error", () => resolve(null));
+    req.write(body);
+    req.end();
+  });
+}
+
+async function generateArticleWithLLM(keyword, category, labelMap) {
+  const token = await getGigaToken();
+  if (!token) return null;
+
+  const https = (await import("node:https")).default;
+  const model = process.env.GIGACHAT_MODEL || "GigaChat-2-Max";
+  const payload = JSON.stringify({
+    model,
+    messages: [
+      { role: "system", content:
+        "Ты — редактор финансового блога BCLG Group (международный консалтинг: право, налоги, ВЭД, активы). Твои статьи точные, конкретные, экспертные, на русском." },
+      { role: "user", content:
+        `Напиши уникальную статью по запросу «${keyword}» (категория: ${category}). ` +
+        `Ответ строго одним JSON-объектом без пояснений: {"title": "заголовок", "excerpt": "анонс 1-2 предложения", "paragraphs": ["абзац 1", "абзац 2", "абзац 3"], "faq": [{"q": "вопрос", "a": "ответ"}, {"q": "вопрос", "a": "ответ"}]}. ` +
+        `Требования: конкретика, цифры/сроки/нюансы юрисдикций, без воды, 3 абзаца по 2-3 предложения, 2 вопроса в FAQ. Заголовок без слова «запрос» и без кавычек.` },
+    ],
+    temperature: 0.7,
+    max_tokens: 700,
+  });
+
+  return new Promise((resolve) => {
+    const req = https.request({
+      host: "api.giga.chat", path: "/v1/chat/completions", method: "POST",
+      rejectUnauthorized: false,
+      headers: { "Content-Type": "application/json", "Accept": "application/json", "Authorization": "Bearer " + token, "Content-Length": Buffer.byteLength(payload) },
+    }, (res) => {
+      let d = "";
+      res.on("data", (c) => d += c);
+      res.on("end", () => {
+        if (res.statusCode !== 200) { console.log(`    [LLM-ERR status=${res.statusCode}]`); return resolve(null); }
+        try {
+          const j = JSON.parse(d);
+          const text = j.choices?.[0]?.message?.content || "";
+          const m = text.match(/\{[\s\S]*\}/);
+          resolve(m ? JSON.parse(m[0]) : null);
+        } catch { resolve(null); }
+      });
+    });
+    req.on("error", () => resolve(null));
+    req.write(payload);
+    req.end();
+  });
 }
 
 // Строим статью из ключа (асинхронно: пробуем LLM, при недоступности — шаблон)
