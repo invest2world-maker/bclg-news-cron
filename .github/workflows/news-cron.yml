@@ -66,6 +66,9 @@ jobs:
           TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
           TG_CHANNEL_RU: ${{ secrets.TG_CHANNEL_RU }}
           TG_CHANNEL_EN: ${{ secrets.TG_CHANNEL_EN }}
+          VK_ENABLED: ${{ secrets.VK_ENABLED }}
+          VK_TOKEN: ${{ secrets.VK_TOKEN }}
+          VK_GROUP_ID: ${{ secrets.VK_GROUP_ID }}
           SITE_URL: "https://bclg.ru"
 
       # Закоммитить только данные (не scripts/*.mjs) и запушить в GitVerse
