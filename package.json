@@ -1,0 +1,14 @@
+{
+  "name": "bclg-news-cron",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Autonomous news auto-generation for BCLG (RU + EN). GitHub Actions schedules article generation and pushes to GitVerse repos.",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "news:generate": "node scripts/generate-articles-from-keywords.mjs --count=3",
+    "news:fetch": "node scripts/fetch-keywords.mjs --top=5"
+  }
+}

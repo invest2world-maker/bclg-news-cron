@@ -1,0 +1,61 @@
+name: news-cron
+
+# Автономная автогенерация новостей для BCLG (RU-сайт: GitVerse Fintech_business).
+# GitHub Actions надёжно выполняет on.schedule (в отличие от GitVerse CI).
+# Генерирует 3 статьи из keywords_bclg.txt и пушит в GitVerse Fintech_business,
+# что триггерит авто-деплой ONREZA.
+
+on:
+  schedule:
+    # 09:00 по Москве (06:00 UTC) — ежедневно
+    - cron: "0 6 * * *"
+  workflow_dispatch: # ручной запуск для проверки
+
+permissions:
+  contents: write
+
+jobs:
+  generate-russian:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: true
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      # Обновить пул НЧ-запросов (не ломается без API — локальные шаблоны)
+      - name: Fetch keywords
+        run: node scripts/fetch-keywords.mjs --top=5
+        env:
+          YANDEX_API_KEY: ${{ secrets.YANDEX_API_KEY }}
+          YANDEX_FOLDER_ID: ${{ secrets.YANDEX_FOLDER_ID }}
+
+      # Сгенерировать 3 статьи (добавка к существующим, не перезапись)
+      - name: Generate articles
+        run: node scripts/generate-articles-from-keywords.mjs --count=3
+
+      # Закоммитить изменённые generated-news.mjs и keywords_bclg.txt
+      - name: Commit
+        run: |
+          git config user.name "BCLG News Bot"
+          git config user.email "bot@bclg.ru"
+          git add -A
+          git diff --cached --quiet || git commit -m "chore: auto-generate news articles from keywords [cron]"
+          git status --porcelain
+
+      # Пуш изменённых новостей в GitVerse Fintech_business (RU-сайт)
+      - name: Push to GitVerse (RU site)
+        run: |
+          if ! git diff --cached --quiet; then
+            git remote add gv "https://${GITVERSE_RU_TOKEN}@gitverse.ru/fintech_business/Fintech_business.git"
+            git push gv HEAD:master
+          else
+            echo "No changes to push for Russian site"
+          fi
+        env:
+          GITVERSE_RU_TOKEN: ${{ secrets.GITVERSE_RU_TOKEN }}
