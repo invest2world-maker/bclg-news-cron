@@ -272,7 +272,17 @@ function writeGenerated(list) {
 }
 
 async function main() {
-  const keywords = loadKeywords();
+  const keywordsRaw = loadKeywords();
+  // Нормализация: убираем повторяющиеся слова в ключе и дубли строк
+  const kwSeen = new Set();
+  const keywords = [];
+  for (const k of keywordsRaw) {
+    const words = k.split(" ");
+    const res = []; const ws = new Set();
+    for (const w of words) { if (!ws.has(w)) { ws.add(w); res.push(w); } }
+    const ck = res.join(" ").trim();
+    if (ck && !kwSeen.has(ck)) { kwSeen.add(ck); keywords.push(ck); }
+  }
   const existing = loadGenerated();
   const used = usedSlugs();
 
