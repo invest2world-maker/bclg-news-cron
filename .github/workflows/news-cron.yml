@@ -4,6 +4,9 @@ name: news-cron
 # GitHub Actions надёжно выполняет on.schedule (в отличие от GitVerse CI).
 # Генерирует 3 статьи из keywords_bclg.txt и пушит в GitVerse Fintech_business,
 # что триггерит авто-деплой ONREZA.
+#
+# Важно: перед генерацией клонируем актуальное состояние GitVerse, чтобы не
+# потерять уже накопленные статьи (контейнер хранит только скрипты и стартовые данные).
 
 on:
   schedule:
@@ -18,7 +21,7 @@ jobs:
   generate-russian:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
+      - name: Checkout workflow repo (scripts + keywords)
         uses: actions/checkout@v4
         with:
           persist-credentials: true
@@ -28,39 +31,46 @@ jobs:
         with:
           node-version: 24
 
-      # Обновить пул НЧ-запросов (не ломается без API — локальные шаблоны)
+      # Клонируем актуальный GitVerse Fintech_business (там лежит generated-news.mjs и keywords_bclg.txt)
+      - name: Clone current GitVerse RU repo
+        run: |
+          git clone --depth 1 --branch master \
+            "https://${GITVERSE_RU_TOKEN}@gitverse.ru/fintech_business/Fintech_business.git" gitverse-ru
+        env:
+          GITVERSE_RU_TOKEN: ${{ secrets.GITVERSE_RU_TOKEN }}
+
+      # Обновить пул НЧ-запросов в клонированном репо (не ломается без API — локальные шаблоны)
       - name: Fetch keywords
-        run: node scripts/fetch-keywords.mjs --top=5
+        working-directory: gitverse-ru
+        run: |
+          cp ../scripts/*.mjs scripts/
+          node scripts/fetch-keywords.mjs --top=5
         env:
           YANDEX_API_KEY: ${{ secrets.YANDEX_API_KEY }}
           YANDEX_FOLDER_ID: ${{ secrets.YANDEX_FOLDER_ID }}
 
-      # Сгенерировать 3 статьи (добавка к существующим, не перезапись)
-      # LLM_API_KEY (Groq) делает статьи уникальными; без ключа — шаблонный фолбэк.
+      # Сгенерировать 3 статьи (добавка к существующим). Скрипты уже скопированы на шаге выше.
       - name: Generate articles
+        working-directory: gitverse-ru
         run: node scripts/generate-articles-from-keywords.mjs --count=3
         env:
           LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
           LLM_BASE_URL: https://api.groq.com/openai/v1
           LLM_MODEL: llama-3.3-70b-versatile
 
-      # Закоммитить изменённые generated-news.mjs и keywords_bclg.txt
-      - name: Commit
+      # Закоммитить изменения и запушить в GitVerse Fintech_business
+      - name: Commit and push to GitVerse
+        working-directory: gitverse-ru
         run: |
           git config user.name "BCLG News Bot"
           git config user.email "bot@bclg.ru"
           git add -A
-          git diff --cached --quiet || git commit -m "chore: auto-generate news articles from keywords [cron]"
-          git status --porcelain
-
-      # Пуш изменённых новостей в GitVerse Fintech_business (RU-сайт)
-      - name: Push to GitVerse (RU site)
-        run: |
-          if ! git diff --cached --quiet; then
-            git remote add gv "https://${GITVERSE_RU_TOKEN}@gitverse.ru/fintech_business/Fintech_business.git"
-            git push gv HEAD:master
-          else
+          if git diff --cached --quiet; then
             echo "No changes to push for Russian site"
+          else
+            git commit -m "chore: auto-generate news articles from keywords [cron]"
+            git push origin master:master
+            echo "Pushed RU news to GitVerse"
           fi
         env:
           GITVERSE_RU_TOKEN: ${{ secrets.GITVERSE_RU_TOKEN }}
