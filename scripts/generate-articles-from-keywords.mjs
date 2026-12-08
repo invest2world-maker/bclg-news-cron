@@ -118,21 +118,83 @@ function classify(keyword) {
 
 function capitalize(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
 
-// Строим статью из ключа
-function makeArticle(keyword, rule, date, labelMap) {
-  const title = capitalize(keyword);
+// Пробуем сгенерировать качественную статью через LLM (Groq/OpenAI-совместимый API).
+// Возвращает null, если LLM недоступен — тогда используется шаблон.
+async function generateArticleWithLLM(keyword, category, labelMap) {
+  const apiKey = process.env.LLM_API_KEY;
+  const baseUrl = process.env.LLM_BASE_URL || "https://api.groq.com/openai/v1";
+  const model = process.env.LLM_MODEL || "llama-3.3-70b-versatile";
+  if (!apiKey) return null;
+
+  const prompt =
+    `Ты — редактор финансового блога BCLG Group (международный консалтинг: право, налоги, ВЭД, активы). ` +
+    `Напиши по запросу «${keyword}» (категория: ${category}) уникальную экспертную статью на русском языке. ` +
+    `Ответ строго одним JSON-объектом без пояснений, ключи экранированы:
+{"title": "заголовок", "excerpt": "анонс 1-2 предложения", "paragraphs": ["абзац 1", "абзац 2", "абзац 3"], "faq": [{"q": "вопрос", "a": "ответ"}, {"q": "вопрос", "a": "ответ"}]}
+Требования: конкретика, цифры/сроки/нюансы, без воды, 3 абзаца по 2-3 предложения, 2 вопроса в FAQ. Заголовок без слова «запрос» и без кавычек.`;
+
+  try {
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), 25000);
+    const res = await fetch(`${baseUrl}/chat/completions`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
+      body: JSON.stringify({
+        model,
+        messages: [{ role: "user", content: prompt }],
+        temperature: 0.7,
+        max_tokens: 700,
+      }),
+      signal: ctrl.signal,
+    });
+    clearTimeout(t);
+    if (!res.ok) return null;
+    const j = await res.json();
+    const text = j.choices?.[0]?.message?.content;
+    if (!text) return null;
+    const m = text.match(/\{[\s\S]*\}/);
+    if (!m) return null;
+    return JSON.parse(m[0]);
+  } catch {
+    return null;
+  }
+}
+
+// Строим статью из ключа (асинхронно: пробуем LLM, при недоступности — шаблон)
+async function makeArticle(keyword, rule, date, labelMap) {
   const category = rule.category;
   const services = rule.services.map((s) => ({ key: s, href: `/services/${s}`, label: labelMap[s] || s }));
+  const slug = slugify(keyword);
 
+  // Попытка LLM-генерации
+  const llm = await generateArticleWithLLM(keyword, category, labelMap);
+  if (llm && llm.title && llm.paragraphs && llm.paragraphs.length > 0) {
+    const paragraphs = llm.paragraphs.slice(0, 3);
+    const faq = Array.isArray(llm.faq) ? llm.faq.slice(0, 2) : [];
+    return {
+      slug,
+      title: String(llm.title).slice(0, 120),
+      category,
+      excerpt: String(llm.excerpt || paragraphs[0]).slice(0, 200),
+      content: paragraphs,
+      tags: keyword.toLowerCase().split(" ").filter((w) => w.length > 3).slice(0, 5),
+      keywords: [keyword, ...rule.services],
+      faq,
+      relatedServices: services.map((s) => s.key),
+      relatedLinks: services.map((s) => ({ title: s.label, href: s.href })),
+      imageUrl: IMG_BY_CATEGORY[category] || IMG_BY_CATEGORY["Международный консалтинг"],
+      publishedAt: date.toISOString(),
+    };
+  }
+
+  // Шаблонный фолбэк
+  const title = capitalize(keyword);
   const intro =
     `В этой статье BCLG Group подробно разбирает запрос «${keyword}». Разберём практические шаги, ключевые требования и как избежать типичных ошибок при решении этой задачи в международном контексте.`;
-
   const body =
     `«${keyword}» — один из самых частых запросов предпринимателей, работающих с зарубежными юрисдикциями. Эксперты BCLG Group ежедневно помогают клиентам закрывать такие задачи: от консультации и анализа до полного сопровождения сделки и оформления документов.`;
-
   const cta =
     `Чтобы получить индивидуальное решение по запросу «${keyword}», оставьте заявку на нашем сайте или свяжитесь с консультантом напрямую. Мы подберём оптимальную схему с учётом вашей юрисдикции, бюджета и сроков.`;
-
   const faq = [
     { q: capitalize(keyword) + " — какие сроки?", a: "Сроки зависят от юрисдикции и сложности задачи. В среднем процедура занимает от нескольких дней до нескольких недель." },
     { q: "Сколько стоит «" + keyword + "»?", a: "Стоимость рассчитывается индивидуально после бесплатной консультации. Свяжитесь с нами для точной сметы." },
@@ -140,7 +202,7 @@ function makeArticle(keyword, rule, date, labelMap) {
   ];
 
   return {
-    slug: slugify(keyword),
+    slug,
     title,
     category,
     excerpt: intro,
@@ -161,7 +223,7 @@ function writeGenerated(list) {
     `// Файл автогенерируется скриптами scripts/generate-news.mjs и scripts/generate-articles-from-keywords.mjs.\n// НЕ РЕДАКТИРОВАТЬ ВРУЧНУЮ.\nexport const generatedNews = [${body}\n];\n`, "utf-8");
 }
 
-function main() {
+async function main() {
   const keywords = loadKeywords();
   const existing = loadGenerated();
   const used = usedSlugs();
@@ -222,12 +284,14 @@ function main() {
   }
 
   const now = new Date();
-  const newArticles = batch.map((kw, i) => {
-    const d = new Date(now);
-    d.setMinutes(d.getMinutes() - i); // даты идут с шагом в минуту по порядку
-    const rule = classify(kw);
-    return makeArticle(kw, rule, d, SERVICE_LABELS);
-  });
+  const newArticles = await Promise.all(
+    batch.map(async (kw, i) => {
+      const d = new Date(now);
+      d.setMinutes(d.getMinutes() - i); // даты идут с шагом в минуту по порядку
+      const rule = classify(kw);
+      return makeArticle(kw, rule, d, SERVICE_LABELS);
+    }),
+  );
 
   const updated = [...newArticles, ...existing];
   writeGenerated(updated);
@@ -244,4 +308,4 @@ function main() {
   }
 }
 
-main();
+main().catch((e) => { console.error("SKRIPT ERROR:", e); process.exit(1); });
