@@ -55,12 +55,18 @@ jobs:
           YANDEX_FOLDER_ID: ${{ secrets.YANDEX_FOLDER_ID }}
 
       # Сгенерировать 3 статьи (LLM = GigaChat качественные, при недоступности — шаблон). Диагностика в логе [LLM-OK]/[LLM-FALLBACK].
-      - name: Generate articles
+      # После генерации авто-постит новые статьи в Telegram-канал (если настроен).
+      - name: Generate + post articles
         working-directory: gitverse-ru
         run: node scripts/generate-articles-from-keywords.mjs --count=3
         env:
           GIGACHAT_AUTH_KEY: ${{ secrets.GIGACHAT_AUTH_KEY }}
           GIGACHAT_MODEL: "GigaChat-2-Max"
+          TG_ENABLED: ${{ secrets.TG_ENABLED }}
+          TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
+          TG_CHANNEL_RU: ${{ secrets.TG_CHANNEL_RU }}
+          TG_CHANNEL_EN: ${{ secrets.TG_CHANNEL_EN }}
+          SITE_URL: "https://bclg.ru"
 
       # Закоммитить только данные (не scripts/*.mjs) и запушить в GitVerse
       - name: Commit and push to GitVerse
