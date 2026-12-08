@@ -174,26 +174,34 @@ async function generateArticleWithLLM(keyword, category, labelMap) {
   });
 
   return new Promise((resolve) => {
-    const req = https.request({
-      host: "api.giga.chat", path: "/v1/chat/completions", method: "POST",
-      rejectUnauthorized: false,
-      headers: { "Content-Type": "application/json", "Accept": "application/json", "Authorization": "Bearer " + token, "Content-Length": Buffer.byteLength(payload) },
-    }, (res) => {
-      let d = "";
-      res.on("data", (c) => d += c);
-      res.on("end", () => {
-        if (res.statusCode !== 200) { console.log(`    [LLM-ERR status=${res.statusCode}]`); return resolve(null); }
-        try {
-          const j = JSON.parse(d);
-          const text = j.choices?.[0]?.message?.content || "";
-          const m = text.match(/\{[\s\S]*\}/);
-          resolve(m ? JSON.parse(m[0]) : null);
-        } catch { resolve(null); }
+    const attempt = (tryNum) => {
+      const req = https.request({
+        host: "api.giga.chat", path: "/v1/chat/completions", method: "POST",
+        rejectUnauthorized: false,
+        headers: { "Content-Type": "application/json", "Accept": "application/json", "Authorization": "Bearer " + token, "Content-Length": Buffer.byteLength(payload) },
+      }, (res) => {
+        let d = "";
+        res.on("data", (c) => d += c);
+        res.on("end", () => {
+          if (res.statusCode === 429 && tryNum < 3) {
+            console.log(`    [LLM-429 retry ${tryNum}]`);
+            setTimeout(() => attempt(tryNum + 1), 3000);
+            return;
+          }
+          if (res.statusCode !== 200) { console.log(`    [LLM-ERR status=${res.statusCode}]`); return resolve(null); }
+          try {
+            const j = JSON.parse(d);
+            const text = j.choices?.[0]?.message?.content || "";
+            const m = text.match(/\{[\s\S]*\}/);
+            resolve(m ? JSON.parse(m[0]) : null);
+          } catch { resolve(null); }
+        });
       });
-    });
-    req.on("error", () => resolve(null));
-    req.write(payload);
-    req.end();
+      req.on("error", () => resolve(null));
+      req.write(payload);
+      req.end();
+    };
+    attempt(0);
   });
 }
 
@@ -324,14 +332,15 @@ async function main() {
   }
 
   const now = new Date();
-  const newArticles = await Promise.all(
-    batch.map(async (kw, i) => {
-      const d = new Date(now);
-      d.setMinutes(d.getMinutes() - i); // даты идут с шагом в минуту по порядку
-      const rule = classify(kw);
-      return makeArticle(kw, rule, d, SERVICE_LABELS);
-    }),
-  );
+  const newArticles = [];
+  for (let i = 0; i < batch.length; i++) {
+    const kw = batch[i];
+    const d = new Date(now);
+    d.setMinutes(d.getMinutes() - i);
+    const rule = classify(kw);
+    newArticles.push(await makeArticle(kw, rule, d, SERVICE_LABELS));
+    if (i < batch.length - 1) await new Promise((r) => setTimeout(r, 800)); // пауза между запросами (RPM)
+  }
 
   const updated = [...newArticles, ...existing];
   writeGenerated(updated);
