@@ -218,7 +218,10 @@ async function makeArticle(keyword, rule, date, labelMap) {
   if (llm && llm.title && llm.paragraphs && llm.paragraphs.length > 0) {
     console.log(`  [LLM-OK] ${keyword}`);
     const paragraphs = llm.paragraphs.slice(0, 3);
-    const faq = Array.isArray(llm.faq) ? llm.faq.slice(0, 2) : [];
+    const faq = (Array.isArray(llm.faq) ? llm.faq.slice(0, 2) : []).map((f) => ({
+      q: String(f?.q || ""),
+      a: String(f?.a || "Уточняйте у консультанта BCLG Group по вашей задаче."),
+    }));
     return {
       slug,
       title: String(llm.title).slice(0, 120),
