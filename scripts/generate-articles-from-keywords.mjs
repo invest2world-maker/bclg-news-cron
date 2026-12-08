@@ -148,14 +148,21 @@ async function generateArticleWithLLM(keyword, category, labelMap) {
       signal: ctrl.signal,
     });
     clearTimeout(t);
-    if (!res.ok) return null;
+    if (!res.ok) {
+      console.log(`    [LLM-ERR status=${res.status}]`);
+      return null;
+    }
     const j = await res.json();
     const text = j.choices?.[0]?.message?.content;
     if (!text) return null;
     const m = text.match(/\{[\s\S]*\}/);
-    if (!m) return null;
+    if (!m) {
+      console.log("    [LLM-NOJSON]");
+      return null;
+    }
     return JSON.parse(m[0]);
-  } catch {
+  } catch (e) {
+    console.log(`    [LLM-FAIL ${String(e.name)}]`);
     return null;
   }
 }
