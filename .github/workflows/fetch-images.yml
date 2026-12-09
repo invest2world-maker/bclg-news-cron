@@ -24,7 +24,5 @@ jobs:
           mkdir -p public
           git add public/
           git diff --cached --quiet || git commit -m "chore: add fetched marketplace images [img]"
-          git remote add gv "https://${GITVERSE_RU_TOKEN}@gitverse.ru/fintech_business/Fintech_business.git" 2>/dev/null || true
-          git diff --cached --quiet || git push gv HEAD:master
-        env:
-          GITVERSE_RU_TOKEN: ${{ secrets.GITVERSE_RU_TOKEN }}
+          git diff --cached --quiet || git push origin HEAD:main
+          git diff --cached --quiet || echo "images pushed to container repo"
