@@ -1,0 +1,30 @@
+name: fetch-market-images
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Run image fetch
+        run: node scripts/fetch-images.mjs
+      - name: Commit images
+        run: |
+          git config user.name "BCLG Img Bot"
+          git config user.email "bot@bclg.ru"
+          mkdir -p public
+          git add public/
+          git diff --cached --quiet || git commit -m "chore: add fetched marketplace images [img]"
+          git remote add gv "https://${GITVERSE_RU_TOKEN}@gitverse.ru/fintech_business/Fintech_business.git" 2>/dev/null || true
+          git diff --cached --quiet || git push gv HEAD:master
+        env:
+          GITVERSE_RU_TOKEN: ${{ secrets.GITVERSE_RU_TOKEN }}
