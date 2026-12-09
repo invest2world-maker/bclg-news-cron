@@ -70,8 +70,8 @@ jobs:
           VK_TOKEN: ${{ secrets.VK_TOKEN }}
           VK_GROUP_ID: ${{ secrets.VK_GROUP_ID }}
           MAX_ENABLED: ${{ secrets.MAX_ENABLED }}
-          MAX_TOKEN: ${{ secrets.MAX_TOKEN }}
-          MAX_CHAT_ID: ${{ secrets.MAX_CHAT_ID }}
+          MAX_POST_URL: ${{ secrets.MAX_POST_URL }}
+          MAX_POST_KEY: ${{ secrets.MAX_POST_KEY }}
           SITE_URL: "https://bclg.ru"
 
       # Закоммитить только данные (не scripts/*.mjs) и запушить в GitVerse

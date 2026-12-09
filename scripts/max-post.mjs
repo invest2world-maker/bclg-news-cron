@@ -1,17 +1,18 @@
-// Автопостинг новости в мессенджер MAX (боту в диалог или канал).
-// API MAX: POST https://platform-api2.max.ru/messages?chat_id=<id>
+// Автопостинг новости в мессенджер MAX через наш РФ-сайт (onreza-облако РФ).
+// GitHub Actions (за рубежом) не может обращаться к platform-api2.max.ru напрямую,
+// поэтому вызывает этот endpoint на сайте, и уже он постит в MAX.
 // Конфигурация из env (секретов GitHub):
-//   MAX_TOKEN      — токен бота MAX
-//   MAX_CHAT_ID    — chat_id (сейчас диалог бота; канал позже)
-//   MAX_ENABLED    — "1" включить
-// Reject подпись: нет (только Authorization-токен)
+//   MAX_ENABLED   — "1" включить
+//   MAX_POST_URL  — наш endpoint, напр. https://bclg.ru/api/max-post
+//   MAX_POST_KEY  — X-Token для авторизации на endpoint
+//   SITE_URL      — базовый URL сайта
 
 export async function postToMax(article, { lang = "ru" } = {}) {
-  const token = process.env.MAX_TOKEN;
-  const chatId = process.env.MAX_CHAT_ID;
   if (process.env.MAX_ENABLED !== "1") return false;
-  if (!token || !chatId) {
-    console.log("[MAX] token/chat_id не настроен, пропуск");
+  const url = process.env.MAX_POST_URL || "https://bclg.ru/api/max-post";
+  const key = process.env.MAX_POST_KEY;
+  if (!key) {
+    console.log("[MAX] MAX_POST_KEY не настроен, пропуск");
     return false;
   }
 
@@ -19,25 +20,20 @@ export async function postToMax(article, { lang = "ru" } = {}) {
   const text =
     `${article.title}\n\n` +
     `${article.excerpt || ""}\n\n` +
-    `👉 ${siteUrl}/news/${article.slug}`;
+    `Подробнее: ${siteUrl}/news/${article.slug}`;
 
   try {
-    const params = new URLSearchParams({ chat_id: String(chatId) });
-    const res = await fetch(`https://platform-api2.max.ru/messages?${params.toString()}`, {
+    const res = await fetch(url, {
       method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: token },
-      body: JSON.stringify({ text, notify: true }),
+      headers: { "Content-Type": "application/json", "X-Token": key },
+      body: JSON.stringify({ text }),
     });
     const j = await res.json().catch(() => null);
-    if (j && j.success === false) {
-      console.log(`[MAX] ошибка: ${j.message || j.code}`);
+    if (!res.ok || (j && j.ok === false)) {
+      console.log(`[MAX] ошибка endpoint: ${res.status} ${JSON.stringify(j).slice(0, 200)}`);
       return false;
     }
-    if (!res.ok) {
-      console.log(`[MAX] HTTP ${res.status}: ${(await res.text()).slice(0, 200)}`);
-      return false;
-    }
-    console.log(`[MAX] опубликовано (chat ${chatId}): ${article.title}`);
+    console.log(`[MAX] опубликовано через РФ-сайт: ${article.title}`);
     return true;
   } catch (e) {
     console.log(`[MAX] исключение: ${e.message}`);
