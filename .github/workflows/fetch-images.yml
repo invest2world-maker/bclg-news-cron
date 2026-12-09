@@ -21,8 +21,14 @@ jobs:
         run: |
           git config user.name "BCLG Img Bot"
           git config user.email "bot@bclg.ru"
+          git config --global --add safe.directory /github/workspace || true
           mkdir -p public
-          git add public/
-          git diff --cached --quiet || git commit -m "chore: add fetched marketplace images [img]"
-          git diff --cached --quiet || git push origin HEAD:main
-          git diff --cached --quiet || echo "images pushed to container repo"
+          git add -f public/
+          if ! git diff --cached --quiet; then
+            git commit -m "chore: add fetched marketplace images [img]"
+            git push origin HEAD:main
+            echo "IMAGES_PUSHED=yes"
+          else
+            echo "no staged changes"
+            git status --short
+          fi
