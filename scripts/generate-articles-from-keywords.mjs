@@ -17,6 +17,7 @@ import path from "node:path";
 import { execSync } from "node:child_process";
 import { postToTelegram } from "./telegram-post.mjs";
 import { postToVk } from "./vk-post.mjs";
+import { postToMax } from "./max-post.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
@@ -364,10 +365,11 @@ async function main() {
   newArticles.forEach((a) => console.log(`✅ ${a.title} [${a.category}] -> /news/${a.slug}`));
   console.log(`Всего в generated-news: ${updated.length}.`);
 
-  // Автопостинг в соцсети (Telegram + ВКонтакте) для русских новостей, если настроены
+  // Автопостинг в соцсети (Telegram + ВКонтакте + MAX) для русских новостей, если настроены
   for (const a of newArticles) {
     await postToTelegram(a, { lang: "ru" });
     await postToVk(a, { lang: "ru" });
+    await postToMax(a, { lang: "ru" });
   }
 
   if (DO_PUSH) {
