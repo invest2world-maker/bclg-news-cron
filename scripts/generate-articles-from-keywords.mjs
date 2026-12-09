@@ -336,15 +336,33 @@ async function main() {
 
   let batch = free;
   if (!DO_ALL) {
-    // Перемешиваем свободные ключи, чтобы каждая партия брала разные темы
-    // (в файле ключи сгруппированы кластерами одной темы — иначе генерим дубли).
+    // Диверсификация: выбираем до COUNT ключей из РАЗНЫХ базовых тем,
+    // чтобы каждый день были разные новости (а не одна тема подряд).
     const sh = [...free];
     for (let i = sh.length - 1; i > 0; i--) {
       const j = Math.floor(Math.random() * (i + 1));
       [sh[i], sh[j]] = [sh[j], sh[i]];
     }
-    // Первые COUNT из перемешанного списка попадают в батч
-    batch = sh.slice(0, COUNT);
+    const baseOfKw = (k) =>
+      baseOf(k).replace(/(зачем|как|где|сколько стоит|что нужно для)\s+/g, "").trim();
+    const pickedBases = new Set();
+    const picked = [];
+    for (const k of sh) {
+      if (picked.length >= COUNT) break;
+      const b = baseOfKw(k);
+      // Пропускаем, если база совпадает с уже выбранной в этой партии
+      const isDup = [...pickedBases].some((pb) => {
+        const a = b.split(/\s+/), c = pb.split(/\s+/);
+        const short = a.length <= c.length ? a : c;
+        const long = a.length <= c.length ? c : a;
+        return short.length > 0 && short.every((w) => long.includes(w));
+      });
+      if (!isDup) {
+        pickedBases.add(b);
+        picked.push(k);
+      }
+    }
+    batch = picked.length > 0 ? picked : sh.slice(0, COUNT);
   }
 
   const now = new Date();
