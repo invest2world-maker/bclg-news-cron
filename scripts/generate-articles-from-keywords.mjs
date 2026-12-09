@@ -344,7 +344,10 @@ async function main() {
       [sh[i], sh[j]] = [sh[j], sh[i]];
     }
     const baseOfKw = (k) =>
-      baseOf(k).replace(/(зачем|как|где|сколько стоит|что нужно для)\s+/g, "").trim();
+      k.toLowerCase()
+        .replace(/\b(как|где|зачем|сколько|стоит|что|нужно|для|под|ключ|с|нуля|из|россии|отзывы|сроки|документы|нюансы|пошаговая)\b/g, " ")
+        .replace(/\b(в|оаэ|дубае|турции|китае|гонконге|сингапуре|стамбуле|европе|азии|ип|бизнеса|физлиц|юрлиц|россиян)\b/g, " ")
+        .replace(/\s+/g, " ").trim();
     const pickedBases = new Set();
     const picked = [];
     for (const k of sh) {
